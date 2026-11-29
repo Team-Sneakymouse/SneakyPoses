@@ -79,6 +79,7 @@ class SneakyPoses : JavaPlugin() {
                         .filterIsInstance<Player>()
                     
                     playersInRange.forEach { viewer ->
+                        if (viewer != player && !viewer.canSee(player)) return@forEach
                         if (!pose.viewerUuids.contains(viewer.uniqueId)) {
                             com.sneakyposes.util.PacketManager.sendNPCPacketsToPlayer(viewer, player, pose.npcEntity, pose.location)
                             pose.viewerUuids.add(viewer.uniqueId)

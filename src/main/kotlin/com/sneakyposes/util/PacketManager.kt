@@ -338,6 +338,8 @@ object PacketManager {
         val pose = PoseManager.getPose(player) ?: return
         try {
             player.world.players.forEach { viewer ->
+                // A vanished sleeper must not get a visible NPC copy for viewers who can't see them.
+                if (viewer != player && !viewer.canSee(player)) return@forEach
                 sendNPCPacketsToPlayer(viewer, player, npc, location)
                 pose.viewerUuids.add(viewer.uniqueId)
             }
@@ -359,7 +361,6 @@ object PacketManager {
         Bukkit.getScheduler().runTaskLater(plugin, Runnable {
             try {
                 PlayerUtil.reveal(plugin, player)
-                player.world.players.forEach { it.showPlayer(plugin, player) }
                 clearNpcNametag(npcUuid)
 
                 val craftPlayerClass = Class.forName("${Bukkit.getServer().javaClass.packageName}.entity.CraftPlayer")
