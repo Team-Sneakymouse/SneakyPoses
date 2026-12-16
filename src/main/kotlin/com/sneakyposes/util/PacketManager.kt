@@ -132,9 +132,18 @@ object PacketManager {
     }
 
     /**
+     * A SneakyWishes player form (whelpling, Quintara Lotus) is drawn as a model that lies down by itself. A sleeping
+     * copy with the player's own skin would lie inside it.
+     */
+    private val PLAYER_FORM = org.bukkit.NamespacedKey("sneakyanimals", "form")
+
+    private fun hasOwnBody(player: Player): Boolean = player.persistentDataContainer.has(PLAYER_FORM)
+
+    /**
      * Sends the necessary NPC packets to a specific viewer for a posing player.
      */
     fun sendNPCPacketsToPlayer(viewer: Player, posingPlayer: Player, npc: Any, location: Location) {
+        if (hasOwnBody(posingPlayer)) return
         try {
             val npcClass = npc.javaClass
             val craftPlayerClass = Class.forName("${Bukkit.getServer().javaClass.packageName}.entity.CraftPlayer")
