@@ -121,6 +121,10 @@ class SitRotationTest {
     @Test
     fun `sit command seat follows yaw on the scheduled tick`() {
         allowSeatSpawn()
+        val hit = mock(org.bukkit.util.RayTraceResult::class.java)
+        val groundVec = org.bukkit.util.Vector(1.0, 63.0, 2.0)
+        `when`(hit.hitPosition).thenReturn(groundVec)
+        `when`(seatWorld.rayTraceBlocks(any(), any(), anyDouble(), any(), anyBoolean())).thenReturn(hit)
         SitCommand().execute(player, "sit", emptyArray())
         verify(seat).addPassenger(player)
         tick.run()
