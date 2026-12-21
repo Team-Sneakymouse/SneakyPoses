@@ -55,7 +55,7 @@ object PoseListenerCleanup {
 
         if (pose.type == PoseType.SLEEP && pose.npcId != null && pose.npcUuid != null) {
             val bedLoc = pose.blocks.firstOrNull()
-            PacketManager.removeSleepNPC(player, pose.npcId, pose.npcUuid, bedLoc)
+            PacketManager.removeSleepNPC(player, pose.npcId, pose.npcUuid, pose.viewerUuids, bedLoc)
         }
     }
 
@@ -76,7 +76,7 @@ object PoseListenerCleanup {
                     CrawlManager.clearCrawlPose(player)
                 }
                 if (pose.type == PoseType.SLEEP && pose.npcId != null && pose.npcUuid != null) {
-                    PacketManager.removeSleepNPC(player, pose.npcId, pose.npcUuid, pose.blocks.firstOrNull())
+                    PacketManager.removeSleepNPC(player, pose.npcId, pose.npcUuid, pose.viewerUuids, pose.blocks.firstOrNull())
                 }
             }
         }

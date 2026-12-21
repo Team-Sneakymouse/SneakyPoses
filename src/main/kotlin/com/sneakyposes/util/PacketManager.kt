@@ -221,6 +221,8 @@ object PacketManager {
             // 2. Body Spawning (delay so the client can apply player-info first)
             val plugin = Bukkit.getPluginManager().getPlugin("SneakyPoses")!!
             Bukkit.getScheduler().runTaskLater(plugin, Runnable {
+                // Woken up in the meantime: the removal has already gone out, so nothing would take this body away.
+                if (PoseManager.getPose(posingPlayer)?.npcEntity !== npc) return@Runnable
                 try {
                     val nmsBlockPosClass = Class.forName("net.minecraft.core.BlockPos")
                     val blockPosConstructor = nmsBlockPosClass.getConstructor(
@@ -358,7 +360,7 @@ object PacketManager {
         }
     }
 
-    fun removeSleepNPC(player: Player, npcId: Int, npcUuid: UUID, bedLoc: Location? = null) {
+    fun removeSleepNPC(player: Player, npcId: Int, npcUuid: UUID, viewers: Set<UUID>, bedLoc: Location? = null) {
         val plugin = Bukkit.getPluginManager().getPlugin("SneakyPoses")!!
         // Delayed tasks capture the player: re-check enabled/online state before sending packets.
         if (!plugin.isEnabled) {
@@ -369,7 +371,10 @@ object PacketManager {
         
         Bukkit.getScheduler().runTaskLater(plugin, Runnable {
             try {
-                PlayerUtil.reveal(plugin, player)
+                // By now the player may be asleep again, with a new body and maybe the same fake bed.
+                val asleep = PoseManager.getPose(player)?.takeIf { it.type == PoseType.SLEEP }
+                if (asleep == null) PlayerUtil.reveal(plugin, player)
+                val bedInUse = bedLoc != null && asleep != null && asleep.blocks.any { it.block == bedLoc.block }
                 clearNpcNametag(npcUuid)
 
                 val craftPlayerClass = Class.forName("${Bukkit.getServer().javaClass.packageName}.entity.CraftPlayer")
@@ -381,7 +386,7 @@ object PacketManager {
 
                 // Prepare block clear packet if bedLoc provided
                 var blockClearPacket: Any? = null
-                if (bedLoc != null) {
+                if (bedLoc != null && !bedInUse) {
                     val nmsBlockPosClass = Class.forName("net.minecraft.core.BlockPos")
                     val blockPosConstructor = nmsBlockPosClass.getConstructor(Int::class.java, Int::class.java, Int::class.java)
                     val nmsBlockPos = blockPosConstructor.newInstance(bedLoc.blockX, bedLoc.blockY, bedLoc.blockZ)
@@ -395,14 +400,14 @@ object PacketManager {
                     )
                 }
 
-                player.world.players.forEach { viewer ->
+                viewers.mapNotNull(Bukkit::getPlayer).forEach { viewer ->
                     val viewerHandle = craftPlayerClass.getMethod("getHandle").invoke(viewer)
                     val viewerConn = viewerHandle.javaClass.getField("connection").get(viewerHandle)
                     val sendMethod = viewerConn.javaClass.getMethod("send", Class.forName("net.minecraft.network.protocol.Packet"))
                     
                     sendMethod.invoke(viewerConn, removePacket)
                     sendMethod.invoke(viewerConn, removeInfoPacket)
-                    if (blockClearPacket != null) {
+                    if (blockClearPacket != null && viewer.world == bedLoc?.world) {
                         sendMethod.invoke(viewerConn, blockClearPacket)
                     }
                 }

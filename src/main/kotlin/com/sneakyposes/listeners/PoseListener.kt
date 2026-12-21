@@ -6,6 +6,7 @@ import com.sneakyposes.util.PoseType
 import org.bukkit.event.EventPriority
 import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerToggleSneakEvent
 import org.bukkit.event.player.PlayerMoveEvent
 import org.bukkit.event.player.PlayerQuitEvent
@@ -163,6 +164,13 @@ class PoseListener : Listener {
         crawlStartTick.remove(uuid)
         
         // Remove viewer from all active tracking sets
+        PoseManager.getAllActivePoses().values.forEach { it.viewerUuids.remove(uuid) }
+    }
+
+    /** The client forgets the sleeping bodies of a world it leaves, so they have to be sent again on the way back. */
+    @EventHandler
+    fun onWorldChange(event: PlayerChangedWorldEvent) {
+        val uuid = event.player.uniqueId
         PoseManager.getAllActivePoses().values.forEach { it.viewerUuids.remove(uuid) }
     }
 
