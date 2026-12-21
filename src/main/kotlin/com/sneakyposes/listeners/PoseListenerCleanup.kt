@@ -8,7 +8,10 @@ import com.sneakyposes.util.PoseManager
 import com.sneakyposes.util.PoseType
 import com.sneakyutils.util.PlayerUtil
 import org.bukkit.Bukkit
+import org.bukkit.Location
+import org.bukkit.block.BlockFace
 import org.bukkit.entity.Player
+import org.bukkit.util.BoundingBox
 
 /**
  * Shared cleanup logic accessible from both PoseListener and CommandBasePose.
@@ -36,7 +39,7 @@ object PoseListenerCleanup {
         }
 
         if (relocate && pose.type != PoseType.CRAWL) {
-            val safeLoc = findSafeLocation(player.location)
+            val safeLoc = standUpSpot(player.location, pose.location)
             Bukkit.getScheduler().runTask(com.sneakyposes.SneakyPoses.instance, Runnable {
                 player.teleport(safeLoc)
             })
@@ -79,26 +82,45 @@ object PoseListenerCleanup {
         }
     }
 
-    fun findSafeLocation(start: org.bukkit.Location): org.bukkit.Location {
-        val world = start.world
-        val blockLoc = start.block.location
-        val yOffsets = listOf(0, 1, 2, 3, -1, -2)
+    /**
+     * Where a player at [here] stands up from a pose taken at [posed]: the same spot, unless it's blocked by now (or
+     * is inside a block, as with a clicked slab) or the player has since been moved away from it.
+     */
+    fun standUpSpot(here: Location, posed: Location): Location {
+        val near = here.world == posed.world && here.distanceSquared(posed) < 4.0
+        // Only as tall as a crawling player: someone who crawled in has no headroom.
+        if (near && !posed.world.hasCollisionsIn(BoundingBox.of(posed.clone().add(0.0, 0.3, 0.0), 0.28, 0.28, 0.28))) {
+            return posed.clone().apply { yaw = here.yaw; pitch = here.pitch }
+        }
+        return findSafeLocation(here)
+    }
 
-        for (radius in 0..2) {
-            for (yOff in yOffsets) {
-                for (x in -radius..radius) {
-                    for (z in -radius..radius) {
-                        if (radius == 0 || Math.abs(x) == radius || Math.abs(z) == radius) {
-                            val b1 = blockLoc.clone().add(x.toDouble(), yOff.toDouble(), z.toDouble()).block
-                            val b2 = b1.getRelative(org.bukkit.block.BlockFace.UP)
-                            if (!b1.type.isSolid && !b2.type.isSolid) {
-                                return org.bukkit.Location(world, b1.x + 0.5, b1.y.toDouble(), b1.z + 0.5, start.yaw, start.pitch)
-                            }
-                        }
-                    }
-                }
+    /**
+     * The nearest standing room that [start] leads to through open blocks, at most 2 blocks to the side, 3 up and
+     * 2 down. [start] itself if there is none, so nobody ends up on the other side of a wall, floor or ceiling.
+     */
+    fun findSafeLocation(start: Location): Location {
+        val origin = start.block
+        // On a slab or stair the player is in the same block as the seat, and the way out is the block above.
+        val from = listOf(origin, origin.getRelative(BlockFace.UP)).firstOrNull { !it.type.isSolid } ?: return start.clone()
+
+        val seen = hashSetOf(Triple(from.x, from.y, from.z))
+        val queue = ArrayDeque(listOf(from))
+        while (queue.isNotEmpty()) {
+            val block = queue.removeFirst()
+            if (!block.getRelative(BlockFace.UP).type.isSolid) {
+                return Location(start.world, block.x + 0.5, block.y.toDouble(), block.z + 0.5, start.yaw, start.pitch)
+            }
+            for (face in SIDES) {
+                val next = block.getRelative(face)
+                if (next.x - origin.x !in -2..2 || next.y - origin.y !in -2..3 || next.z - origin.z !in -2..2) continue
+                if (seen.add(Triple(next.x, next.y, next.z)) && !next.type.isSolid) queue += next
             }
         }
-        return start.clone().add(0.0, 1.0, 0.0)
+        return start.clone()
     }
+
+    private val SIDES = listOf(
+        BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST, BlockFace.UP, BlockFace.DOWN
+    )
 }
