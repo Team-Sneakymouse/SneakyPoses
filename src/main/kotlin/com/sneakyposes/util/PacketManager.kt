@@ -222,7 +222,10 @@ object PacketManager {
             val plugin = Bukkit.getPluginManager().getPlugin("SneakyPoses")!!
             Bukkit.getScheduler().runTaskLater(plugin, Runnable {
                 // Woken up in the meantime: the removal has already gone out, so nothing would take this body away.
-                if (PoseManager.getPose(posingPlayer)?.npcEntity !== npc) return@Runnable
+                val current = PoseManager.getPose(posingPlayer)
+                if (current?.npcEntity !== npc) return@Runnable
+                // Left or changed world: the body would appear in the wrong world, with nothing to take it away again.
+                if (viewer.uniqueId !in current.viewerUuids) return@Runnable
                 try {
                     val nmsBlockPosClass = Class.forName("net.minecraft.core.BlockPos")
                     val blockPosConstructor = nmsBlockPosClass.getConstructor(
