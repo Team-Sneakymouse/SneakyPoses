@@ -1,6 +1,7 @@
 package com.sneakyposes.listeners
 
 import com.sneakyposes.util.CrawlManager
+import com.sneakyposes.util.PoseHolds
 import com.sneakyposes.util.PoseManager
 import com.sneakyposes.util.PoseType
 import org.bukkit.event.EventPriority
@@ -11,8 +12,11 @@ import org.bukkit.event.player.PlayerMoveEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.event.entity.EntityDamageEvent
+import org.bukkit.event.entity.EntityDismountEvent
 import org.bukkit.event.entity.EntityPoseChangeEvent
 import org.bukkit.event.entity.EntityToggleSwimEvent
+import org.bukkit.event.entity.PlayerDeathEvent
+import org.bukkit.event.server.PluginDisableEvent
 import org.bukkit.entity.Pose
 import org.bukkit.entity.Player
 import org.bukkit.Bukkit
@@ -54,6 +58,7 @@ class PoseListener : Listener {
         }
 
         val pose = PoseManager.getPose(player) ?: return
+        if (PoseHolds.held(player)) return
 
         val configKey = when (pose.type) {
             PoseType.SIT   -> "sit.end-on-damage"
@@ -91,6 +96,7 @@ class PoseListener : Listener {
 
         // Only act on the press (isSneaking = true), not the release
         if (!event.isSneaking) return
+        if (PoseHolds.held(player)) return
 
         val plugin = com.sneakyposes.SneakyPoses.instance
         val config = plugin.config
@@ -153,6 +159,21 @@ class PoseListener : Listener {
         val to = event.to ?: return
         CrawlManager.tick(player, to)
     }
+
+    /** Held in a pose, they can't get off its seat either (the pose itself ending takes them off after the hold is gone). */
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    fun onDismount(event: EntityDismountEvent) {
+        val player = event.entity as? Player ?: return
+        if (!PoseHolds.held(player) || !player.isOnline || player.isDead) return
+        if (event.dismounted.uniqueId in (PoseManager.getPose(player)?.entityUuids ?: return)) event.isCancelled = true
+    }
+
+    /** Whether or not damage ends a pose, death does: the NPC must not stay behind. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onDeath(event: PlayerDeathEvent) = PoseListenerCleanup.cleanupPose(event.player, relocate = false)
+
+    @EventHandler
+    fun onDisable(event: PluginDisableEvent) = PoseHolds.disabled(event.plugin)
 
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {

@@ -4,6 +4,7 @@ import com.sneakyposes.SneakyPoses
 import com.sneakyposes.util.CrawlManager
 import com.sneakyposes.util.NpcGear
 import com.sneakyposes.util.PacketManager
+import com.sneakyposes.util.PoseHolds
 import com.sneakyposes.util.PoseManager
 import com.sneakyposes.util.PoseType
 import com.sneakyutils.util.PlayerUtil
@@ -18,6 +19,7 @@ object PoseListenerCleanup {
 
     fun cleanupPose(player: Player, relocate: Boolean = true) {
         val pose = PoseManager.removePose(player) ?: return
+        PoseHolds.ended(player)
 
         if (pose.type == PoseType.CRAWL) {
             CrawlManager.stop(player)

@@ -132,6 +132,9 @@ abstract class CommandBasePose(name: String) : org.bukkit.command.Command(name) 
             }
         }
 
+        // Another plugin holds them in their pose: no command gets them out of it
+        if (com.sneakyposes.util.PoseHolds.held(target)) return true
+
         // ── Resolve toggle intent ─────────────────────────────────────────
         val existingPose = PoseManager.getPose(target)
         val currentlyActive = existingPose?.type == poseType
