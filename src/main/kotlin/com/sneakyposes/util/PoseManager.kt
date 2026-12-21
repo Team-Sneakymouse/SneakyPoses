@@ -19,7 +19,9 @@ data class PoseData(
     val npcEntity: Any? = null,
     val viewerUuids: MutableSet<UUID> = mutableSetOf(),
     /** Yaw to restore when leaving sleep (NPC yaw is rotated 180° from this). */
-    val wakeYaw: Float? = null
+    val wakeYaw: Float? = null,
+    /** Head angle last sent for the sleeping NPC; null sends it again on the next tick. */
+    var sentHeadYaw: Byte? = null
 )
 
 // SneakyDancing (WavePreview) reflects on PoseManager.isPosing by name; keep that read-only check stable.
