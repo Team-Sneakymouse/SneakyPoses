@@ -90,8 +90,9 @@ class SneakyPoses : JavaPlugin() {
                 // 2. Held item and helmet on the NPC, when they change
                 com.sneakyposes.util.NpcGear.tick(player, pose)
 
-                // 3. Continuous Head Rotation Sync (Every tick)
-                com.sneakyposes.util.PacketManager.updateNPCHeadRotation(player, pose.npcEntity, pose.location.yaw.toFloat())
+                // 3. Head rotation when it changes, and once a second for viewers who have just come near
+                if (checkVisibility) pose.sentHeadYaw = null
+                com.sneakyposes.util.PacketManager.updateNPCHeadRotation(player, pose, pose.npcEntity)
             }
         }, 1L, 1L)
 

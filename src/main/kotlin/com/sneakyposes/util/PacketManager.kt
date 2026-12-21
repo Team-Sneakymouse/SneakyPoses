@@ -325,6 +325,9 @@ object PacketManager {
                     sendMethod.invoke(currentConn, rotateHeadPacket)
                     sendMethod.invoke(currentConn, teleportPacket)
 
+                    // The spawn faces the head straight ahead
+                    PoseManager.getPose(posingPlayer)?.sentHeadYaw = null
+
                     NpcGear.sendTo(viewer, posingPlayer, npc)
 
                     Bukkit.getScheduler().runTaskLater(plugin, Runnable {
@@ -478,11 +481,23 @@ object PacketManager {
         }
     }
 
+    /** Lookups for [updateNPCHeadRotation], which runs every tick for each sleeper. */
+    private object HeadPackets {
+        private val serverPlayerClass = Class.forName("net.minecraft.server.level.ServerPlayer")
+        val newPacket = Class.forName("net.minecraft.network.protocol.game.ClientboundRotateHeadPacket")
+            .getConstructor(Class.forName("net.minecraft.world.entity.Entity"), Byte::class.javaPrimitiveType)
+        val getHandle = Class.forName("${Bukkit.getServer().javaClass.packageName}.entity.CraftPlayer").getMethod("getHandle")
+        val connection = serverPlayerClass.getField("connection")
+        val send = Class.forName("net.minecraft.server.network.ServerCommonPacketListenerImpl")
+            .getMethod("send", Class.forName("net.minecraft.network.protocol.Packet"))
+    }
+
     /**
-     * Broadcasts a head rotation update for the NPC.
+     * Broadcasts a head rotation update for the NPC, if the angle isn't the one last sent.
      */
-    fun updateNPCHeadRotation(player: Player, npcEntity: Any, baseYaw: Float) {
+    fun updateNPCHeadRotation(player: Player, pose: PoseData, npcEntity: Any) {
         try {
+            val baseYaw = pose.location.yaw
             val playerYaw = player.location.yaw
             
             // Calculate the shortest angular difference between player yaw and NPC base yaw
@@ -508,19 +523,14 @@ object PacketManager {
             // Apply the swivel to the base yaw (negative offset to match camera-to-world mapping)
             val finalHeadYaw = baseYaw - clampedDiff
             val fixedYaw = (finalHeadYaw * 256f / 360f).toInt().toByte()
-            
-            val entityClass = Class.forName("net.minecraft.world.entity.Entity")
-            val packetClass = Class.forName("net.minecraft.network.protocol.game.ClientboundRotateHeadPacket")
-            val packet = packetClass.getConstructor(entityClass, Byte::class.java).newInstance(npcEntity, fixedYaw)
+            if (pose.sentHeadYaw == fixedYaw) return
+            pose.sentHeadYaw = fixedYaw
 
-            val craftPlayerClass = Class.forName("${Bukkit.getServer().javaClass.packageName}.entity.CraftPlayer")
-
+            val packet = HeadPackets.newPacket.newInstance(npcEntity, fixedYaw)
             player.world.players.forEach { viewer ->
                 if (viewer.location.distanceSquared(player.location) < 9000.0) {
-                    val viewerHandle = craftPlayerClass.getMethod("getHandle").invoke(viewer)
-                    val connection = viewerHandle.javaClass.getField("connection").get(viewerHandle)
-                    val sendMethod = connection.javaClass.getMethod("send", Class.forName("net.minecraft.network.protocol.Packet"))
-                    sendMethod.invoke(connection, packet)
+                    val connection = HeadPackets.connection.get(HeadPackets.getHandle.invoke(viewer))
+                    HeadPackets.send.invoke(connection, packet)
                 }
             }
         } catch (e: Exception) {
