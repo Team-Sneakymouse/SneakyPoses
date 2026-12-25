@@ -221,6 +221,11 @@ object PacketManager {
             // 2. Body Spawning (delay so the client can apply player-info first)
             val plugin = Bukkit.getPluginManager().getPlugin("SneakyPoses")!!
             Bukkit.getScheduler().runTaskLater(plugin, Runnable {
+                // Woken up in the meantime: the removal has already gone out, so nothing would take this body away.
+                val current = PoseManager.getPose(posingPlayer)
+                if (current?.npcEntity !== npc) return@Runnable
+                // Left or changed world: the body would appear in the wrong world, with nothing to take it away again.
+                if (viewer.uniqueId !in current.viewerUuids) return@Runnable
                 try {
                     val nmsBlockPosClass = Class.forName("net.minecraft.core.BlockPos")
                     val blockPosConstructor = nmsBlockPosClass.getConstructor(
@@ -323,6 +328,9 @@ object PacketManager {
                     sendMethod.invoke(currentConn, rotateHeadPacket)
                     sendMethod.invoke(currentConn, teleportPacket)
 
+                    // The spawn faces the head straight ahead
+                    PoseManager.getPose(posingPlayer)?.sentHeadYaw = null
+
                     NpcGear.sendTo(viewer, posingPlayer, npc)
 
                     Bukkit.getScheduler().runTaskLater(plugin, Runnable {
@@ -358,7 +366,7 @@ object PacketManager {
         }
     }
 
-    fun removeSleepNPC(player: Player, npcId: Int, npcUuid: UUID, bedLoc: Location? = null) {
+    fun removeSleepNPC(player: Player, npcId: Int, npcUuid: UUID, viewers: Set<UUID>, bedLoc: Location? = null) {
         val plugin = Bukkit.getPluginManager().getPlugin("SneakyPoses")!!
         // Delayed tasks capture the player: re-check enabled/online state before sending packets.
         if (!plugin.isEnabled) {
@@ -369,7 +377,10 @@ object PacketManager {
         
         Bukkit.getScheduler().runTaskLater(plugin, Runnable {
             try {
-                PlayerUtil.reveal(plugin, player)
+                // By now the player may be asleep again, with a new body and maybe the same fake bed.
+                val asleep = PoseManager.getPose(player)?.takeIf { it.type == PoseType.SLEEP }
+                if (asleep == null) PlayerUtil.reveal(plugin, player)
+                val bedInUse = bedLoc != null && asleep != null && asleep.blocks.any { it.block == bedLoc.block }
                 clearNpcNametag(npcUuid)
 
                 val craftPlayerClass = Class.forName("${Bukkit.getServer().javaClass.packageName}.entity.CraftPlayer")
@@ -381,7 +392,7 @@ object PacketManager {
 
                 // Prepare block clear packet if bedLoc provided
                 var blockClearPacket: Any? = null
-                if (bedLoc != null) {
+                if (bedLoc != null && !bedInUse) {
                     val nmsBlockPosClass = Class.forName("net.minecraft.core.BlockPos")
                     val blockPosConstructor = nmsBlockPosClass.getConstructor(Int::class.java, Int::class.java, Int::class.java)
                     val nmsBlockPos = blockPosConstructor.newInstance(bedLoc.blockX, bedLoc.blockY, bedLoc.blockZ)
@@ -395,14 +406,14 @@ object PacketManager {
                     )
                 }
 
-                player.world.players.forEach { viewer ->
+                viewers.mapNotNull(Bukkit::getPlayer).forEach { viewer ->
                     val viewerHandle = craftPlayerClass.getMethod("getHandle").invoke(viewer)
                     val viewerConn = viewerHandle.javaClass.getField("connection").get(viewerHandle)
                     val sendMethod = viewerConn.javaClass.getMethod("send", Class.forName("net.minecraft.network.protocol.Packet"))
                     
                     sendMethod.invoke(viewerConn, removePacket)
                     sendMethod.invoke(viewerConn, removeInfoPacket)
-                    if (blockClearPacket != null) {
+                    if (blockClearPacket != null && viewer.world == bedLoc?.world) {
                         sendMethod.invoke(viewerConn, blockClearPacket)
                     }
                 }
@@ -473,11 +484,23 @@ object PacketManager {
         }
     }
 
+    /** Lookups for [updateNPCHeadRotation], which runs every tick for each sleeper. */
+    private object HeadPackets {
+        private val serverPlayerClass = Class.forName("net.minecraft.server.level.ServerPlayer")
+        val newPacket = Class.forName("net.minecraft.network.protocol.game.ClientboundRotateHeadPacket")
+            .getConstructor(Class.forName("net.minecraft.world.entity.Entity"), Byte::class.javaPrimitiveType)
+        val getHandle = Class.forName("${Bukkit.getServer().javaClass.packageName}.entity.CraftPlayer").getMethod("getHandle")
+        val connection = serverPlayerClass.getField("connection")
+        val send = Class.forName("net.minecraft.server.network.ServerCommonPacketListenerImpl")
+            .getMethod("send", Class.forName("net.minecraft.network.protocol.Packet"))
+    }
+
     /**
-     * Broadcasts a head rotation update for the NPC.
+     * Broadcasts a head rotation update for the NPC, if the angle isn't the one last sent.
      */
-    fun updateNPCHeadRotation(player: Player, npcEntity: Any, baseYaw: Float) {
+    fun updateNPCHeadRotation(player: Player, pose: PoseData, npcEntity: Any) {
         try {
+            val baseYaw = pose.location.yaw
             val playerYaw = player.location.yaw
             
             // Calculate the shortest angular difference between player yaw and NPC base yaw
@@ -503,19 +526,14 @@ object PacketManager {
             // Apply the swivel to the base yaw (negative offset to match camera-to-world mapping)
             val finalHeadYaw = baseYaw - clampedDiff
             val fixedYaw = (finalHeadYaw * 256f / 360f).toInt().toByte()
-            
-            val entityClass = Class.forName("net.minecraft.world.entity.Entity")
-            val packetClass = Class.forName("net.minecraft.network.protocol.game.ClientboundRotateHeadPacket")
-            val packet = packetClass.getConstructor(entityClass, Byte::class.java).newInstance(npcEntity, fixedYaw)
+            if (pose.sentHeadYaw == fixedYaw) return
+            pose.sentHeadYaw = fixedYaw
 
-            val craftPlayerClass = Class.forName("${Bukkit.getServer().javaClass.packageName}.entity.CraftPlayer")
-
+            val packet = HeadPackets.newPacket.newInstance(npcEntity, fixedYaw)
             player.world.players.forEach { viewer ->
                 if (viewer.location.distanceSquared(player.location) < 9000.0) {
-                    val viewerHandle = craftPlayerClass.getMethod("getHandle").invoke(viewer)
-                    val connection = viewerHandle.javaClass.getField("connection").get(viewerHandle)
-                    val sendMethod = connection.javaClass.getMethod("send", Class.forName("net.minecraft.network.protocol.Packet"))
-                    sendMethod.invoke(connection, packet)
+                    val connection = HeadPackets.connection.get(HeadPackets.getHandle.invoke(viewer))
+                    HeadPackets.send.invoke(connection, packet)
                 }
             }
         } catch (e: Exception) {

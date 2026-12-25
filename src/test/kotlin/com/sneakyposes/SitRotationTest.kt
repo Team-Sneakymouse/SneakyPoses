@@ -1,6 +1,7 @@
 package com.sneakyposes
 
 import com.sneakyposes.commands.SitCommand
+import com.sneakyposes.listeners.PoseListener
 import com.sneakyposes.listeners.SitBlockClickListener
 import com.sneakyposes.util.PoseData
 import com.sneakyposes.util.PoseManager
@@ -21,6 +22,7 @@ import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.entity.ArmorStand
 import org.bukkit.entity.Player
 import org.bukkit.event.block.Action
+import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
@@ -159,6 +161,17 @@ class SitRotationTest {
         PoseManager.removePose(player)
         tick.run()
         verify(seat, never()).setRotation(anyFloat(), anyFloat())
+    }
+
+    @Test
+    fun `a viewer who changes world is sent the sleeping body again on return`() {
+        val viewer = mock(Player::class.java)
+        val other = UUID.randomUUID()
+        `when`(viewer.uniqueId).thenReturn(UUID.randomUUID())
+        val pose = PoseData(PoseType.SLEEP, player.location, viewerUuids = mutableSetOf(viewer.uniqueId, other))
+        PoseManager.setPose(player, pose)
+        PoseListener().onWorldChange(PlayerChangedWorldEvent(viewer, mock(World::class.java)))
+        org.junit.jupiter.api.Assertions.assertEquals(setOf(other), pose.viewerUuids)
     }
 
     @Test
