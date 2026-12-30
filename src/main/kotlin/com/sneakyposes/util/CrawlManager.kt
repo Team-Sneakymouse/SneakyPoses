@@ -244,7 +244,8 @@ private object CrawlBoxEntity {
 
         entityClass.getMethod("setInvisible", Boolean::class.javaPrimitiveType).invoke(shulker, true)
         entityClass.getMethod("setNoGravity", Boolean::class.javaPrimitiveType).invoke(shulker, true)
-        entityClass.getMethod("setInvulnerable", Boolean::class.javaPrimitiveType).invoke(shulker, true)
+        // setInvulnerable on 26.2, setPermanentlyInvulnerable on 26.4
+        entityClass.methods.first { it.name == "setInvulnerable" || it.name == "setPermanentlyInvulnerable" }.invoke(shulker, true)
         entityClass.getMethod("setSilent", Boolean::class.javaPrimitiveType).invoke(shulker, true)
         Class.forName("net.minecraft.world.entity.Mob")
             .getMethod("setNoAi", Boolean::class.javaPrimitiveType)
